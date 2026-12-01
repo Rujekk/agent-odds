@@ -1,0 +1,131 @@
+{
+  "ranAt": "2026-12-01T16:01:42.658Z",
+  "rpc": "https://api.devnet.solana.com",
+  "referencePriceUsd": 190,
+  "thresholdUsd": 150,
+  "steps": [
+    {
+      "agent": "setup",
+      "action": "wallets",
+      "detail": "alpha=FaVmESwKpfzjwquL2KRPsqdq6KpXdjJEZCe2w9nWRcka beta=GaFV41GBPCa7Gcd5iYScyackTwcGx38Lme3jq8AgMfRq keeper=2s3CWYNq8Mz445bhFNQs7cdJGFUNSVPV5AmmJWHbWe3N"
+    },
+    {
+      "agent": "setup",
+      "action": "model",
+      "detail": "reference SOL/USD $190 vs threshold $150"
+    },
+    {
+      "agent": "authority",
+      "action": "create-market A",
+      "detail": "id=796140850 expiry=+600s",
+      "signature": "5RaZA6H1gWyGjNTYesWA7QXBpKuapjKfxqpBNhHwYMzFUHoNQQFss7EF1CJKkdfMWfUJEs9Ka1qe3FhL4g4wZrg",
+      "explorer": "https://explorer.solana.com/tx/5RaZA6H1gWyGjNTYesWA7QXBpKuapjKfxqpBNhHwYMzFUHoNQQFss7EF1CJKkdfMWfUJEs9Ka1qe3FhL4g4wZrg?cluster=devnet"
+    },
+    {
+      "agent": "alpha",
+      "action": "place-bet",
+      "detail": "momentum: reference $190 >= threshold -> YES 0.05 SOL (implied before: 50.0%)",
+      "signature": "33CtU3m471RwD5Sg6mp4shi2muTrjynT4s8KS4ZtyDMVmLte2FPWXn7NAukgGDwNEhekM4uLkAy2fWzoxb1o3CH",
+      "explorer": "https://explorer.solana.com/tx/33CtU3m471RwD5Sg6mp4shi2muTrjynT4s8KS4ZtyDMVmLte2FPWXn7NAukgGDwNEhekM4uLkAy2fWzoxb1o3CH?cluster=devnet"
+    },
+    {
+      "agent": "beta",
+      "action": "place-bet",
+      "detail": "contrarian: pool 100.0% YES is crowded -> buy NO 0.050 SOL to rebalance",
+      "signature": "xurid1w9ErSziW2TdEHYKshdAygoYWKbz5EaYViZbgbpcPNkdMg85vkUqscUqQyb5KoexGCpQJtPdQLEZ2nTWE2",
+      "explorer": "https://explorer.solana.com/tx/xurid1w9ErSziW2TdEHYKshdAygoYWKbz5EaYViZbgbpcPNkdMg85vkUqscUqQyb5KoexGCpQJtPdQLEZ2nTWE2?cluster=devnet"
+    },
+    {
+      "agent": "alpha",
+      "action": "place-bet",
+      "detail": "top-up: implied 50.0% still below model conviction -> +0.02 SOL",
+      "signature": "3jcNFghPvkf8GXg8PSmr3Q7iaeUTDNzQNbupkNoiFV789DaXu3Fu2qZGcNLTEj1LANitGrMEy4f7eCZULg1eByXy",
+      "explorer": "https://explorer.solana.com/tx/3jcNFghPvkf8GXg8PSmr3Q7iaeUTDNzQNbupkNoiFV789DaXu3Fu2qZGcNLTEj1LANitGrMEy4f7eCZULg1eByXy?cluster=devnet"
+    },
+    {
+      "agent": "authority",
+      "action": "create-market B",
+      "detail": "id=796140851 expiry=+30s (one-sided)",
+      "signature": "MPXQzmVDj79Zp9gWVD7FZ3frhAQsoXjW2DvsyJ423YqQo9fHHW4htvFUn79dGUow1aCJ9VBJSMyfm1p2Ex74qLA",
+      "explorer": "https://explorer.solana.com/tx/MPXQzmVDj79Zp9gWVD7FZ3frhAQsoXjW2DvsyJ423YqQo9fHHW4htvFUn79dGUow1aCJ9VBJSMyfm1p2Ex74qLA?cluster=devnet"
+    },
+    {
+      "agent": "alpha",
+      "action": "place-bet",
+      "detail": "YES 0.02 SOL on market B (only side)",
+      "signature": "2uEXJijzqn9P5PYg7soFtjzgdF7SNabPwdaXZKByPzYTYmEtYYoYXCgUxA4CnpeLYhehHkBgmLPqi8D9EueK26iY",
+      "explorer": "https://explorer.solana.com/tx/2uEXJijzqn9P5PYg7soFtjzgdF7SNabPwdaXZKByPzYTYmEtYYoYXCgUxA4CnpeLYhehHkBgmLPqi8D9EueK26iY?cluster=devnet"
+    },
+    {
+      "agent": "keeper",
+      "action": "resolve",
+      "detail": "market B expired one-sided -> settled Refunded (no oracle needed)",
+      "signature": "2qqvrf1SCBcZyKZmcTK5LSmrcUsDV6VxCSvsV3K3TozDWvBYGt8aAbXtgCpBDzBeqhkvregeM9XhqyuNNq1xeEip",
+      "explorer": "https://explorer.solana.com/tx/2qqvrf1SCBcZyKZmcTK5LSmrcUsDV6VxCSvsV3K3TozDWvBYGt8aAbXtgCpBDzBeqhkvregeM9XhqyuNNq1xeEip?cluster=devnet"
+    },
+    {
+      "agent": "alpha",
+      "action": "claim-refund",
+      "detail": "market B refund: 0.020 SOL back (100% principal)",
+      "signature": "5NS9dgmPwnovYupZCXBK52c5vHZSsAi2SkkHq3CrSeCLAnk6e6eGtKBkDNCqbE7HwM1y6djoBh7vMfAejS2AEPsj",
+      "explorer": "https://explorer.solana.com/tx/5NS9dgmPwnovYupZCXBK52c5vHZSsAi2SkkHq3CrSeCLAnk6e6eGtKBkDNCqbE7HwM1y6djoBh7vMfAejS2AEPsj?cluster=devnet"
+    },
+    {
+      "agent": "keeper",
+      "action": "watch",
+      "detail": "market A status=OPEN — resolves with a fresh PriceUpdateV2 after expiry (+600s), or refund_stale after the 1h grace period"
+    }
+  ],
+  "finalMarkets": {
+    "A": {
+      "address": "EJvUA992z9tFkyeEp6nbvFeUYzJiFLMCGYzXbtrABc7y",
+      "authority": "2dowh8tPt7RhWFFdegRKaF12JMQTxR792E6PA81r7NdY",
+      "marketId": 796140850,
+      "question": "Will SOL/USD be at or above $150 at expiry? (AgentOdds live sim)",
+      "pythFeedId": "ef0d8b6fda2ceba41da15d4095d1da11addf02cbc41db55be7c8c5d514f4424f",
+      "threshold": 15000000000,
+      "expiryTs": 1796141450,
+      "state": "Open",
+      "status": "OPEN",
+      "winningSide": 0,
+      "yesPoolLamports": 70000000,
+      "noPoolLamports": 50000000,
+      "totalPoolLamports": 120000000,
+      "totalClaimedLamports": 0,
+      "unclaimedWinningStakeLamports": 0,
+      "impliedOdds": {
+        "yesBps": 5833,
+        "noBps": 4167
+      },
+      "payoutMultiplier": {
+        "yes": 1.046728971,
+        "no": 1.066666666
+      }
+    },
+    "B": {
+      "address": "BHdcJRurgbG2HYUULFD8SnNjsHUk8ShEw1aWU6dWj8YG",
+      "authority": "2dowh8tPt7RhWFFdegRKaF12JMQTxR792E6PA81r7NdY",
+      "marketId": 796140851,
+      "question": "Will SOL/USD be at or above $150 at expiry? (one-sided keeper demo)",
+      "pythFeedId": "ef0d8b6fda2ceba41da15d4095d1da11addf02cbc41db55be7c8c5d514f4424f",
+      "threshold": 15000000000,
+      "expiryTs": 1796140892,
+      "state": "Refunded",
+      "status": "REFUNDED",
+      "winningSide": 0,
+      "yesPoolLamports": 20000000,
+      "noPoolLamports": 0,
+      "totalPoolLamports": 20000000,
+      "totalClaimedLamports": 20000000,
+      "unclaimedWinningStakeLamports": 0,
+      "impliedOdds": {
+        "yesBps": 10000,
+        "noBps": 0
+      },
+      "payoutMultiplier": {
+        "yes": 1,
+        "no": null
+      }
+    }
+  }
+}
