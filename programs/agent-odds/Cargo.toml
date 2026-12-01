@@ -16,3 +16,7 @@ default = []
 
 [dependencies]
 anchor-lang = { version = "0.31.1", features = ["init-if-needed"] }
+# NOTE: no pyth-solana-receiver-sdk dependency — SDK 1.0.0 (the only
+# Anchor-0.31-compatible release) breaks Anchor 0.31 IDL generation.
+# The PriceUpdateV2 layout + validation semantics are mirrored in
+# src/lib.rs (module `pyth`) and pinned by adversarial LiteSVM tests.

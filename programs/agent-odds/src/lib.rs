@@ -1,21 +1,32 @@
 //! AgentOdds — binary prediction markets for AI agents (parimutuel, devnet).
 //!
-//! Day-1 scope (2026-12-01): `create_market` + `buy` fully implemented;
-//! parimutuel payout math in `math` (u128, round-down); `resolve` and
-//! `claim` present with their full account contexts and guard checks.
-//! `resolve`'s Pyth price read is a Day-2 stub (see `read_pyth_price`):
-//! it returns `PriceFeedNotReady` until the `pyth-solana-receiver-sdk`
-//! wiring lands. `claim` is fully implemented (it needs no oracle data).
-//!
-//! Security discipline locked from this first commit (PLAN.md):
+//! Design (locked, see PLAN.md / README.md):
+//! * ONE market type (binary, price-threshold), ONE collateral (SOL),
+//!   parimutuel pools — no order book, no leverage, **zero protocol fee**.
 //! * PDA scheme is FIXED — Market: ["market", authority, market_id:u64 LE];
-//!   Position: ["position", market, trader].
-//! * Payout math in u128 with round-down (protocol-favouring) rounding;
-//!   leftover dust stays in the market account (never minted, never lost).
-//! * One-sided refund path: if either pool is 0 at resolution, the market
-//!   settles as `Refunded` and every stake is refundable in full — no
-//!   division by zero, no trapped funds.
-//! * `resolve` fail-closes on stale Pyth data (Day 2: max age 60s).
+//!   Position: ["position", market, trader]. Every instruction re-verifies
+//!   the market PDA against its own fields (defense in depth on top of
+//!   Anchor's owner/discriminator checks).
+//! * Payout math in u128 with round-down rounding. Because there is no
+//!   protocol fee, rounding dust is NOT skimmed: `Market::total_claimed`
+//!   tracks every lamport paid out and the FINAL winner claim sweeps the
+//!   residual dust (`total_pool - total_claimed`), so after all winners
+//!   claim, the market's pool obligation is exactly 0 — the account keeps
+//!   only its rent-exempt balance.
+//! * Settlement: `resolve` reads a Pyth PriceUpdateV2 account — the
+//!   account must be owned by the Pyth receiver program, carry the
+//!   genuine PriceUpdateV2 discriminator, be fully verified,
+//!   feed-id-identical to `market.pyth_feed_id`, no older than
+//!   `MAX_PRICE_AGE_SECS`, and its confidence interval must be within
+//!   `MAX_CONF_BPS` of the price. Every failure is fail-closed. (The
+//!   account layout is mirrored from `pyth-solana-receiver-sdk` 1.0.0 —
+//!   see the `pyth` module for why the SDK is not linked directly.)
+//! * Refund guarantees (permissionless, 100% of principal, no fee):
+//!   - one-sided market (either pool == 0 at/after expiry): `resolve`
+//!     settles it as `Refunded` WITHOUT needing an oracle at all;
+//!   - stale-oracle: if no valid resolution happened by
+//!     `expiry_ts + GRACE_PERIOD_SECS`, anyone may call `refund_stale`
+//!     to settle the market as `Refunded`.
 
 use anchor_lang::prelude::*;
 use anchor_lang::system_program;
@@ -38,20 +49,36 @@ pub const SIDE_YES: u8 = 1;
 pub const WINNER_NONE: u8 = 0;
 pub const WINNER_NO: u8 = 1;
 pub const WINNER_YES: u8 = 2;
-/// Max age of a Pyth price update accepted at resolve time (Day 2).
+/// Max age (seconds) of a Pyth price update accepted at resolve time.
 pub const MAX_PRICE_AGE_SECS: i64 = 60;
+/// Max Pyth confidence width, in basis points of the price itself:
+/// a price update is rejected when `conf * 10_000 > price * MAX_CONF_BPS`
+/// (100 bps = the confidence interval may not exceed 1% of the price).
+pub const MAX_CONF_BPS: u64 = 100;
+/// Grace period after expiry during which a valid Pyth resolution is
+/// still expected; past `expiry_ts + GRACE_PERIOD_SECS` anyone may force
+/// the stale-oracle refund path via `refund_stale`.
+pub const GRACE_PERIOD_SECS: i64 = 3600;
+/// `MarketRefunded.reason` encodings.
+pub const REFUND_ONE_SIDED: u8 = 0;
+pub const REFUND_STALE_ORACLE: u8 = 1;
 
 // ---------------------------------------------------------------------------
 // Parimutuel payout math (shared, pure, unit-tested)
 // ---------------------------------------------------------------------------
 
 pub mod math {
-    /// Winner payout, round-down (protocol-favouring).
+    /// Winner payout, round-down.
     ///
     /// payout = total_pool * stake / winning_pool, computed in u128 so
     /// u64 pools can never overflow. Returns 0 when `winning_pool == 0`
     /// or `stake == 0` — callers must route a zero winning pool through
     /// the refund path, never through this function.
+    ///
+    /// NOTE: this is the per-claim floor share. The final winner claim
+    /// does not use it — it sweeps `total_pool - total_claimed` so the
+    /// accumulated rounding dust goes to the last winner and the pool
+    /// obligation ends at exactly 0 (zero-fee design; see crate docs).
     pub fn winner_payout(total_pool: u64, winning_pool: u64, stake: u64) -> u64 {
         if winning_pool == 0 || stake == 0 {
             return 0;
@@ -90,7 +117,8 @@ pub struct Market {
     /// Pyth feed id (32 bytes) for the price this market settles on.
     pub pyth_feed_id: [u8; 32],
     /// Threshold in the feed's native price units (e.g. SOL/USD feed with
-    /// expo -8: threshold 200_00000000 means "price >= $200").
+    /// expo -8: threshold 200_00000000 means "price >= $200"). The Pyth
+    /// price is compared in the same native units — no rescaling.
     pub threshold: i64,
     pub expiry_ts: i64,
     pub state: MarketState,
@@ -100,14 +128,21 @@ pub struct Market {
     /// Lamports held in this market account, split by side.
     pub yes_pool: u64,
     pub no_pool: u64,
+    /// Lamports already paid out by `claim` (winner payouts + refunds).
+    pub total_claimed: u64,
+    /// Winning-side stake not yet claimed (Resolved markets only).
+    /// When a claim's winning stake equals this value, that claim is the
+    /// final one and sweeps the rounding dust (see crate docs).
+    pub unclaimed_winning_stake: u64,
     pub bump: u8,
 }
 
 impl Market {
     // 8 disc + 32 authority + 8 market_id + (4 + 200) question
     //   + 32 feed + 8 threshold + 8 expiry + 1 state + 1 winning_side
-    //   + 8 yes_pool + 8 no_pool + 1 bump = 319
-    pub const SPACE: usize = 319;
+    //   + 8 yes_pool + 8 no_pool + 8 total_claimed
+    //   + 8 unclaimed_winning_stake + 1 bump = 335
+    pub const SPACE: usize = 335;
 
     pub fn total_pool(&self) -> u64 {
         self.yes_pool.saturating_add(self.no_pool)
@@ -134,7 +169,7 @@ impl Position {
 }
 
 // ---------------------------------------------------------------------------
-// Errors
+// Errors (codes 6000+; order is append-only — clients map codes by index)
 // ---------------------------------------------------------------------------
 
 #[error_code]
@@ -159,7 +194,7 @@ pub enum AgentOddsError {
     NotExpiredYet,
     #[msg("Market is already settled")]
     AlreadySettled,
-    #[msg("Pyth price feed is not wired yet (Day 2)")]
+    #[msg("Pyth price update could not be verified")]
     PriceFeedNotReady,
     #[msg("Pyth price is stale")]
     StalePrice,
@@ -171,6 +206,22 @@ pub enum AgentOddsError {
     NothingToClaim,
     #[msg("Arithmetic overflow")]
     ArithmeticOverflow,
+    #[msg("Pyth price update feed id does not match the market feed id")]
+    FeedIdMismatch,
+    #[msg("Pyth price update is not fully verified")]
+    PriceNotFullyVerified,
+    #[msg("Pyth confidence interval is too wide relative to the price")]
+    ConfidenceTooWide,
+    #[msg("Pyth price must be positive")]
+    InvalidPrice,
+    #[msg("Grace period after expiry has not elapsed yet")]
+    GracePeriodNotElapsed,
+    #[msg("Market account is not the canonical market PDA")]
+    InvalidMarketPda,
+    #[msg("Position account is not the canonical position PDA")]
+    InvalidPositionPda,
+    #[msg("Pyth feed id must not be all zero")]
+    InvalidFeedId,
 }
 
 // ---------------------------------------------------------------------------
@@ -182,6 +233,9 @@ pub struct MarketCreated {
     pub market: Pubkey,
     pub authority: Pubkey,
     pub market_id: u64,
+    pub question: String,
+    pub pyth_feed_id: [u8; 32],
+    pub threshold: i64,
     pub expiry_ts: i64,
 }
 
@@ -199,14 +253,64 @@ pub struct BetPlaced {
 pub struct MarketResolved {
     pub market: Pubkey,
     pub winning_side: u8,
-    pub refunded: bool,
+    /// Pyth price (feed-native units) that settled the market.
+    pub price: i64,
+    pub threshold: i64,
+    pub total_pool: u64,
 }
 
 #[event]
-pub struct Claimed {
+pub struct MarketRefunded {
+    pub market: Pubkey,
+    /// REFUND_ONE_SIDED or REFUND_STALE_ORACLE.
+    pub reason: u8,
+    pub total_pool: u64,
+}
+
+#[event]
+pub struct PayoutClaimed {
     pub market: Pubkey,
     pub trader: Pubkey,
     pub payout: u64,
+    /// True when the payout is a full-stake refund (Refunded market).
+    pub refund: bool,
+}
+
+// ---------------------------------------------------------------------------
+// PDA verification helpers (defense in depth)
+// ---------------------------------------------------------------------------
+
+/// Re-derive the canonical market PDA from the account's own fields and
+/// require an exact match — a Market-typed account that is not the
+/// canonical PDA for its (authority, market_id) is rejected everywhere.
+fn verify_market_pda(market: &Account<Market>) -> Result<()> {
+    let id_bytes = market.market_id.to_le_bytes();
+    let (expected, bump) = Pubkey::find_program_address(
+        &[MARKET_SEED, market.authority.as_ref(), &id_bytes],
+        &crate::ID,
+    );
+    require!(
+        expected == market.key() && bump == market.bump,
+        AgentOddsError::InvalidMarketPda
+    );
+    Ok(())
+}
+
+/// Same for positions: canonical PDA of (market, trader).
+fn verify_position_pda(
+    position: &Account<Position>,
+    market_key: &Pubkey,
+    trader_key: &Pubkey,
+) -> Result<()> {
+    let (expected, bump) = Pubkey::find_program_address(
+        &[POSITION_SEED, market_key.as_ref(), trader_key.as_ref()],
+        &crate::ID,
+    );
+    require!(
+        expected == position.key() && bump == position.bump,
+        AgentOddsError::InvalidPositionPda
+    );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -233,13 +337,17 @@ pub mod agent_odds {
             AgentOddsError::QuestionTooLong
         );
         require!(threshold > 0, AgentOddsError::ThresholdMustBePositive);
+        require!(
+            pyth_feed_id != [0u8; 32],
+            AgentOddsError::InvalidFeedId
+        );
         let now = Clock::get()?.unix_timestamp;
         require!(expiry_ts > now, AgentOddsError::ExpiryMustBeFuture);
 
         let market = &mut ctx.accounts.market;
         market.authority = ctx.accounts.authority.key();
         market.market_id = market_id;
-        market.question = question;
+        market.question = question.clone();
         market.pyth_feed_id = pyth_feed_id;
         market.threshold = threshold;
         market.expiry_ts = expiry_ts;
@@ -247,12 +355,17 @@ pub mod agent_odds {
         market.winning_side = 0;
         market.yes_pool = 0;
         market.no_pool = 0;
+        market.total_claimed = 0;
+        market.unclaimed_winning_stake = 0;
         market.bump = ctx.bumps.market;
 
         emit!(MarketCreated {
             market: market.key(),
             authority: market.authority,
             market_id,
+            question,
+            pyth_feed_id,
+            threshold,
             expiry_ts,
         });
         Ok(())
@@ -266,6 +379,7 @@ pub mod agent_odds {
             AgentOddsError::InvalidSide
         );
         require!(amount > 0, AgentOddsError::ZeroAmount);
+        verify_market_pda(&ctx.accounts.market)?;
 
         let market = &mut ctx.accounts.market;
         require!(
@@ -332,19 +446,14 @@ pub mod agent_odds {
         Ok(())
     }
 
-    /// Resolve a market after expiry.
+    /// Resolve a market after expiry — permissionless (anyone may crank).
     ///
-    /// Day-1 status: all guards are live (open + expired), but the Pyth
-    /// price read is a stub that returns `PriceFeedNotReady`. Day 2 wires
-    /// `pyth-solana-receiver-sdk`: verify the update account is owned by
-    /// the Pyth receiver program, its feed id matches `market.pyth_feed_id`,
-    /// and `publish_time` is within `MAX_PRICE_AGE_SECS` of the clock —
-    /// otherwise fail closed with `StalePrice`.
-    ///
-    /// Settlement rule (locked): if either pool is 0, the market settles
-    /// as `Refunded` (every stake refundable in full); otherwise the side
-    /// whose outcome matches `price >= threshold` wins.
+    /// One-sided markets (either pool == 0) settle as `Refunded` without
+    /// touching the oracle: there is no winner to determine and every
+    /// stake is refundable in full. Otherwise the Pyth price decides:
+    /// `price >= threshold` → Yes wins, else No wins.
     pub fn resolve(ctx: Context<Resolve>) -> Result<()> {
+        verify_market_pda(&ctx.accounts.market)?;
         let market = &mut ctx.accounts.market;
         require!(
             market.state == MarketState::Open,
@@ -353,22 +462,65 @@ pub mod agent_odds {
         let now = Clock::get()?.unix_timestamp;
         require!(now >= market.expiry_ts, AgentOddsError::NotExpiredYet);
 
+        if market.yes_pool == 0 || market.no_pool == 0 {
+            market.state = MarketState::Refunded;
+            market.winning_side = WINNER_NONE;
+            emit!(MarketRefunded {
+                market: market.key(),
+                reason: REFUND_ONE_SIDED,
+                total_pool: market.total_pool(),
+            });
+            return Ok(());
+        }
+
         let price = read_pyth_price(&ctx.accounts.price_update, market)?;
         let yes_wins = price >= market.threshold;
 
-        let refunded = market.yes_pool == 0 || market.no_pool == 0;
-        if refunded {
-            market.state = MarketState::Refunded;
-            market.winning_side = WINNER_NONE;
+        market.state = MarketState::Resolved;
+        market.winning_side = if yes_wins { WINNER_YES } else { WINNER_NO };
+        market.unclaimed_winning_stake = if yes_wins {
+            market.yes_pool
         } else {
-            market.state = MarketState::Resolved;
-            market.winning_side = if yes_wins { WINNER_YES } else { WINNER_NO };
-        }
+            market.no_pool
+        };
 
         emit!(MarketResolved {
             market: market.key(),
             winning_side: market.winning_side,
-            refunded,
+            price,
+            threshold: market.threshold,
+            total_pool: market.total_pool(),
+        });
+        Ok(())
+    }
+
+    /// Stale-oracle refund — permissionless. If a market is still `Open`
+    /// at `expiry_ts + GRACE_PERIOD_SECS` (no valid Pyth resolution was
+    /// cranked in time), anyone may settle it as `Refunded`; every
+    /// participant then claims 100% of their stake back via `claim`.
+    pub fn refund_stale(ctx: Context<RefundStale>) -> Result<()> {
+        verify_market_pda(&ctx.accounts.market)?;
+        let market = &mut ctx.accounts.market;
+        require!(
+            market.state == MarketState::Open,
+            AgentOddsError::AlreadySettled
+        );
+        let now = Clock::get()?.unix_timestamp;
+        require!(
+            now > market
+                .expiry_ts
+                .checked_add(GRACE_PERIOD_SECS)
+                .ok_or(AgentOddsError::ArithmeticOverflow)?,
+            AgentOddsError::GracePeriodNotElapsed
+        );
+
+        market.state = MarketState::Refunded;
+        market.winning_side = WINNER_NONE;
+
+        emit!(MarketRefunded {
+            market: market.key(),
+            reason: REFUND_STALE_ORACLE,
+            total_pool: market.total_pool(),
         });
         Ok(())
     }
@@ -378,10 +530,19 @@ pub mod agent_odds {
     /// * `Refunded` market: full refund of the position's total stake.
     /// * `Resolved` market: winners get
     ///   `total_pool * winning_stake / winning_pool` (u128, round-down);
-    ///   losers get `NothingToClaim`.
-    /// The `claimed` flag is set before the lamport transfer (CEI), and the
-    /// transfer is signed by the market PDA.
+    ///   the FINAL winner claim instead sweeps
+    ///   `total_pool - total_claimed`, collecting the accumulated
+    ///   rounding dust so the pool obligation ends at exactly 0
+    ///   (zero protocol fee — dust goes to the last winner, never to
+    ///   the protocol). Losers get `NothingToClaim`.
+    /// The `claimed` flag is set before the lamport transfer (CEI), and
+    /// the transfer is signed by the market PDA.
     pub fn claim(ctx: Context<Claim>) -> Result<()> {
+        verify_market_pda(&ctx.accounts.market)?;
+        let market_key = ctx.accounts.market.key();
+        let trader_key = ctx.accounts.trader.key();
+        verify_position_pda(&ctx.accounts.position, &market_key, &trader_key)?;
+
         let market = &mut ctx.accounts.market;
         require!(
             market.state == MarketState::Resolved
@@ -391,7 +552,8 @@ pub mod agent_odds {
         let position = &mut ctx.accounts.position;
         require!(!position.claimed, AgentOddsError::AlreadyClaimed);
 
-        let payout = if market.state == MarketState::Refunded {
+        let refund = market.state == MarketState::Refunded;
+        let payout = if refund {
             position.total_stake()
         } else {
             let (winning_pool, winning_stake) = if market.winning_side == WINNER_YES {
@@ -400,11 +562,28 @@ pub mod agent_odds {
                 (market.no_pool, position.no_stake)
             };
             require!(winning_stake > 0, AgentOddsError::NothingToClaim);
-            math::winner_payout(market.total_pool(), winning_pool, winning_stake)
+            let payout = if winning_stake == market.unclaimed_winning_stake {
+                // Final winner claim: sweep the residual pool (incl. dust).
+                market
+                    .total_pool()
+                    .checked_sub(market.total_claimed)
+                    .ok_or(AgentOddsError::ArithmeticOverflow)?
+            } else {
+                math::winner_payout(market.total_pool(), winning_pool, winning_stake)
+            };
+            market.unclaimed_winning_stake = market
+                .unclaimed_winning_stake
+                .checked_sub(winning_stake)
+                .ok_or(AgentOddsError::ArithmeticOverflow)?;
+            payout
         };
 
         // Effects before interaction.
         position.claimed = true;
+        market.total_claimed = market
+            .total_claimed
+            .checked_add(payout)
+            .ok_or(AgentOddsError::ArithmeticOverflow)?;
 
         if payout > 0 {
             let seeds: &[&[u8]] = &[
@@ -428,10 +607,11 @@ pub mod agent_odds {
             )?;
         }
 
-        emit!(Claimed {
+        emit!(PayoutClaimed {
             market: market.key(),
             trader: ctx.accounts.trader.key(),
             payout,
+            refund,
         });
         Ok(())
     }
@@ -478,18 +658,33 @@ pub struct Buy<'info> {
 pub struct Resolve<'info> {
     #[account(mut)]
     pub market: Account<'info, Market>,
-    /// Pyth PriceUpdateV2 account (posted via Hermes). Unchecked here —
-    /// Day 2 validates owner == Pyth receiver program, feed id match,
-    /// and staleness before the price is trusted.
-    /// CHECK: validated in Day 2 (`read_pyth_price`).
+    /// Pyth PriceUpdateV2 account. Deliberately `UncheckedAccount`:
+    /// `read_pyth_price` validates it manually and fail-closed —
+    /// owner == Pyth Solana Receiver program, PriceUpdateV2
+    /// discriminator, full verification level, feed-id match,
+    /// freshness, and confidence width (see the `pyth` module for why
+    /// the receiver SDK's account type is mirrored, not linked).
+    /// CHECK: fully validated in `read_pyth_price` before any use.
     pub price_update: UncheckedAccount<'info>,
+}
+
+#[derive(Accounts)]
+pub struct RefundStale<'info> {
+    #[account(mut)]
+    pub market: Account<'info, Market>,
 }
 
 #[derive(Accounts)]
 pub struct Claim<'info> {
     #[account(mut)]
     pub market: Account<'info, Market>,
-    #[account(mut, has_one = trader)]
+    #[account(
+        mut,
+        has_one = market,
+        has_one = trader,
+        seeds = [POSITION_SEED, market.key().as_ref(), trader.key().as_ref()],
+        bump = position.bump
+    )]
     pub position: Account<'info, Position>,
     #[account(mut)]
     pub trader: Signer<'info>,
@@ -497,24 +692,121 @@ pub struct Claim<'info> {
 }
 
 // ---------------------------------------------------------------------------
-// Oracle read (Day 2 wiring point)
+// Pyth PriceUpdateV2 layout (mirrored from pyth-solana-receiver-sdk 1.0.0)
+//
+// Why mirrored instead of linking the SDK: SDK 1.0.0 is the only release
+// compatible with Anchor 0.31, and its `#[account]` types cannot survive
+// Anchor 0.31's IDL generation — the pythnet-sdk message types they wrap
+// lack IDL traits, so `anchor build` fails inside the SDK itself
+// (pythnet-sdk's own source notes the same idl-build friction). The
+// account layout and the validation semantics below are copied
+// field-for-field from the SDK (`price_update.rs` / pythnet-sdk
+// `messages.rs`) and pinned by the LiteSVM adversarial tests: wrong
+// owner, wrong discriminator, partial verification, wrong feed id,
+// stale publish_time, and over-wide confidence are all rejected.
 // ---------------------------------------------------------------------------
 
-/// Read the Pyth price for this market from a PriceUpdateV2 account.
-///
-/// DAY-2 TODO: replace this stub with `pyth-solana-receiver-sdk`:
-///   1. require `price_update.owner == pyth_receiver_program_id`;
-///   2. parse `PriceUpdateV2`, require `feed_id == market.pyth_feed_id`;
-///   3. require `publish_time` within `MAX_PRICE_AGE_SECS` of `Clock`
-///      (fail closed with `StalePrice`);
-///   4. normalize `price` to the feed exponent and return it in the same
-///      units as `market.threshold`.
-fn read_pyth_price(_price_update: &UncheckedAccount, _market: &Market) -> Result<i64> {
-    Err(AgentOddsError::PriceFeedNotReady.into())
+pub mod pyth {
+    use super::*;
+
+    /// Pyth Solana Receiver program id (same on mainnet and devnet).
+    pub const PYTH_RECEIVER_ID: Pubkey =
+        pubkey!("rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ");
+    /// Anchor discriminator of the receiver's `PriceUpdateV2` account:
+    /// first 8 bytes of sha256("account:PriceUpdateV2").
+    pub const PRICE_UPDATE_V2_DISCRIMINATOR: [u8; 8] =
+        [34, 241, 35, 99, 157, 126, 244, 205];
+
+    /// Mirror of the SDK's `VerificationLevel` (borsh layout identical).
+    #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq)]
+    pub enum VerificationLevel {
+        Partial { num_signatures: u8 },
+        Full,
+    }
+
+    /// Mirror of pythnet-sdk's `PriceFeedMessage` (borsh layout identical).
+    #[derive(AnchorSerialize, AnchorDeserialize, Clone)]
+    pub struct PriceFeedMessage {
+        pub feed_id: [u8; 32],
+        pub price: i64,
+        pub conf: u64,
+        pub exponent: i32,
+        pub publish_time: i64,
+        pub prev_publish_time: i64,
+        pub ema_price: i64,
+        pub ema_conf: u64,
+    }
+
+    /// Mirror of the SDK's `PriceUpdateV2` account body (after the
+    /// 8-byte discriminator).
+    #[derive(AnchorSerialize, AnchorDeserialize, Clone)]
+    pub struct PriceUpdateV2 {
+        pub write_authority: Pubkey,
+        pub verification_level: VerificationLevel,
+        pub price_message: PriceFeedMessage,
+        pub posted_slot: u64,
+    }
 }
 
 // ---------------------------------------------------------------------------
-// Unit tests — payout math (Day-1 discipline)
+// Oracle read (Pyth Solana Receiver)
+// ---------------------------------------------------------------------------
+
+/// Read and validate the Pyth price for this market.
+///
+/// Validation chain (all fail-closed), mirroring
+/// `pyth-solana-receiver-sdk`'s `PriceUpdateV2::get_price_no_older_than`
+/// semantics exactly:
+/// 1. The account is owned by the Pyth Solana Receiver program and
+///    carries the genuine `PriceUpdateV2` Anchor discriminator.
+/// 2. The account deserializes as a `PriceUpdateV2` (layout mirrored
+///    field-for-field from pythnet-sdk's `PriceFeedMessage`).
+/// 3. Verification level is `Full`; feed id equals
+///    `market.pyth_feed_id`; `publish_time` is no older than
+///    `MAX_PRICE_AGE_SECS` relative to the on-chain clock.
+/// 4. Price must be positive and its confidence interval no wider than
+///    `MAX_CONF_BPS` of the price, so a market never settles on a
+///    broken/extreme print.
+/// Returns the price in feed-native units — the same units as
+/// `market.threshold`.
+fn read_pyth_price(price_update: &UncheckedAccount, market: &Market) -> Result<i64> {
+    require!(
+        price_update.owner == &pyth::PYTH_RECEIVER_ID,
+        AgentOddsError::PriceFeedNotReady
+    );
+    let data = price_update.try_borrow_data()?;
+    require!(
+        data.len() >= 8 && data[..8] == pyth::PRICE_UPDATE_V2_DISCRIMINATOR,
+        AgentOddsError::PriceFeedNotReady
+    );
+    let update = pyth::PriceUpdateV2::try_from_slice(&data[8..])
+        .map_err(|_| error!(AgentOddsError::PriceFeedNotReady))?;
+    drop(data);
+
+    require!(
+        update.verification_level == pyth::VerificationLevel::Full,
+        AgentOddsError::PriceNotFullyVerified
+    );
+    let msg = &update.price_message;
+    require!(
+        msg.feed_id == market.pyth_feed_id,
+        AgentOddsError::FeedIdMismatch
+    );
+    let now = Clock::get()?.unix_timestamp;
+    require!(
+        msg.publish_time.saturating_add(MAX_PRICE_AGE_SECS) >= now,
+        AgentOddsError::StalePrice
+    );
+    require!(msg.price > 0, AgentOddsError::InvalidPrice);
+    require!(
+        (msg.conf as u128) * 10_000 <= (msg.price as u128) * (MAX_CONF_BPS as u128),
+        AgentOddsError::ConfidenceTooWide
+    );
+    Ok(msg.price)
+}
+
+// ---------------------------------------------------------------------------
+// Unit tests — payout math (pure, deterministic)
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
@@ -530,7 +822,7 @@ mod tests {
 
     #[test]
     fn payout_rounds_down() {
-        // 100 * 1 / 3 = 33.33… -> 33 (dust stays in the market account).
+        // 100 * 1 / 3 = 33.33… -> 33 (dust is swept by the final claim).
         assert_eq!(winner_payout(100, 3, 1), 33);
         assert_eq!(winner_payout(7, 3, 2), 4); // 14/3 = 4.66… -> 4
     }
