@@ -29,7 +29,8 @@
     "cli": "ts-node --transpile-only -O '{\"module\":\"commonjs\"}' agent-bot/cli.ts",
     "seed": "ts-node --transpile-only -O '{\"module\":\"commonjs\"}' scripts/seed-devnet.ts",
     "simulate": "ts-node --transpile-only -O '{\"module\":\"commonjs\"}' agent-bot/simulate-agents.ts",
-    "build:app": "npm --prefix app run build"
+    "build:app": "npm --prefix app run build",
+    "deploy:manual": "ts-node --transpile-only -O '{\"module\":\"commonjs\"}' scripts/deploy-manual.ts"
   },
   "version": "0.1.0"
 }
