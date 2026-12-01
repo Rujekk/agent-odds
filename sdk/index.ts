@@ -18,6 +18,9 @@ import {
 } from "@solana/web3.js";
 import * as fs from "fs";
 import * as path from "path";
+import { patchConnectionConfirm } from "./confirm";
+
+export { pollConfirmSignature, patchConnectionConfirm } from "./confirm";
 
 export const PROGRAM_ID = new PublicKey(
   "Ed9JNSRgwcUXDjkrBQAf2d5N61MNShCeStvtYFUoqUoE"
@@ -167,6 +170,9 @@ export class AgentOddsClient {
   readonly wallet: Keypair;
 
   constructor(connection: Connection, wallet: Keypair) {
+    // Confirm via HTTP polling: websocket signature subscriptions
+    // (web3.js default) cannot pass this environment's egress proxy.
+    patchConnectionConfirm(connection);
     this.connection = connection;
     this.wallet = wallet;
     const provider = new anchor.AnchorProvider(

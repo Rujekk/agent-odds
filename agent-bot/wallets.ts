@@ -7,6 +7,7 @@
  * is never printed — only public keys appear in logs/output.
  */
 import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
+import { pollConfirmSignature } from "../sdk/confirm";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -49,6 +50,9 @@ export async function ensureFunds(
     })
   );
   const signature = await connection.sendTransaction(tx, [funder]);
-  await connection.confirmTransaction(signature, "confirmed");
+  // HTTP-polling confirmation (websocket subscriptions cannot pass
+  // this environment's egress proxy — see sdk/confirm.ts).
+  const st = await pollConfirmSignature(connection, signature);
+  if (st.err) throw new Error(`funding tx failed: ${JSON.stringify(st.err)}`);
   return { funded: true, signature };
 }

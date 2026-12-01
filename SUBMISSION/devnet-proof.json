@@ -1,0 +1,106 @@
+{
+  "programId": "Ed9JNSRgwcUXDjkrBQAf2d5N61MNShCeStvtYFUoqUoE",
+  "programExplorer": "https://explorer.solana.com/address/Ed9JNSRgwcUXDjkrBQAf2d5N61MNShCeStvtYFUoqUoE?cluster=devnet",
+  "cluster": "devnet",
+  "seededAt": "2026-12-01T15:59:22.162Z",
+  "authority": "2dowh8tPt7RhWFFdegRKaF12JMQTxR792E6PA81r7NdY",
+  "agents": {
+    "alpha": "FaVmESwKpfzjwquL2KRPsqdq6KpXdjJEZCe2w9nWRcka",
+    "beta": "GaFV41GBPCa7Gcd5iYScyackTwcGx38Lme3jq8AgMfRq",
+    "keeper": "2s3CWYNq8Mz445bhFNQs7cdJGFUNSVPV5AmmJWHbWe3N"
+  },
+  "markets": [
+    {
+      "address": "6iyL2eNcrraYHbYdfxqZfHoQce3AZVFNSJv6PfvBD6Yx",
+      "authority": "2dowh8tPt7RhWFFdegRKaF12JMQTxR792E6PA81r7NdY",
+      "marketId": 1001,
+      "question": "Will SOL/USD be at or above $150 on Dec 5?",
+      "pythFeedId": "ef0d8b6fda2ceba41da15d4095d1da11addf02cbc41db55be7c8c5d514f4424f",
+      "threshold": 15000000000,
+      "expiryTs": 1796399962,
+      "state": "Open",
+      "status": "OPEN",
+      "winningSide": 0,
+      "yesPoolLamports": 70000000,
+      "noPoolLamports": 40000000,
+      "totalPoolLamports": 110000000,
+      "totalClaimedLamports": 0,
+      "unclaimedWinningStakeLamports": 0,
+      "impliedOdds": {
+        "yesBps": 6363,
+        "noBps": 3637
+      },
+      "payoutMultiplier": {
+        "yes": 1.037383177,
+        "no": 1.067307692
+      }
+    },
+    {
+      "address": "GyBWtunPSFwDCwGNUuqsknXjuFYmkJK7vw8yKTT9xFsa",
+      "authority": "2dowh8tPt7RhWFFdegRKaF12JMQTxR792E6PA81r7NdY",
+      "marketId": 1002,
+      "question": "Will SOL/USD be at or above $150 at expiry? (one-sided refund demo)",
+      "pythFeedId": "ef0d8b6fda2ceba41da15d4095d1da11addf02cbc41db55be7c8c5d514f4424f",
+      "threshold": 15000000000,
+      "expiryTs": 1796140807,
+      "state": "Refunded",
+      "status": "REFUNDED",
+      "winningSide": 0,
+      "yesPoolLamports": 20000000,
+      "noPoolLamports": 0,
+      "totalPoolLamports": 20000000,
+      "totalClaimedLamports": 20000000,
+      "unclaimedWinningStakeLamports": 0,
+      "impliedOdds": {
+        "yesBps": 10000,
+        "noBps": 0
+      },
+      "payoutMultiplier": {
+        "yes": 1,
+        "no": null
+      }
+    }
+  ],
+  "transactions": [
+    {
+      "label": "create market 1001",
+      "signature": "61wntnqr5zzHY8F3VD3ukUm4omngm5AXoauEaxZwygRc7jrZfXZs91z5UXBzww2X6bzQQJVzgSgqLG8dyxNDnp4H",
+      "explorer": "https://explorer.solana.com/tx/61wntnqr5zzHY8F3VD3ukUm4omngm5AXoauEaxZwygRc7jrZfXZs91z5UXBzww2X6bzQQJVzgSgqLG8dyxNDnp4H?cluster=devnet"
+    },
+    {
+      "label": "alpha YES 0.05 SOL (1001)",
+      "signature": "4Q5tg6otSB1wgwc7Ju6nGBq7emVVQZL93U2pPgDM3MuVWb17g4e1GAhFP7gvftETrxJcM3aAZNhRRKHeLeQNu3vn",
+      "explorer": "https://explorer.solana.com/tx/4Q5tg6otSB1wgwc7Ju6nGBq7emVVQZL93U2pPgDM3MuVWb17g4e1GAhFP7gvftETrxJcM3aAZNhRRKHeLeQNu3vn?cluster=devnet"
+    },
+    {
+      "label": "beta NO 0.04 SOL (1001)",
+      "signature": "2AGJ9MA4Z8K7oUqYAZWiqpbNh3WD3SYV5QegE2L3CPp2ZGHBrQDZLV4GLzXa4AQvrQgdMkNptdpuMeB4cbQ37QUx",
+      "explorer": "https://explorer.solana.com/tx/2AGJ9MA4Z8K7oUqYAZWiqpbNh3WD3SYV5QegE2L3CPp2ZGHBrQDZLV4GLzXa4AQvrQgdMkNptdpuMeB4cbQ37QUx?cluster=devnet"
+    },
+    {
+      "label": "alpha YES +0.02 SOL (1001)",
+      "signature": "2WmD5sGCwCVJRbPvTCeK9k1J5ZWyZ6gxrAd1DQohFL5hHkmd6i4EPZFhvnKuzKHMLFHBCnhwFbVTFxT44YsbBGSJ",
+      "explorer": "https://explorer.solana.com/tx/2WmD5sGCwCVJRbPvTCeK9k1J5ZWyZ6gxrAd1DQohFL5hHkmd6i4EPZFhvnKuzKHMLFHBCnhwFbVTFxT44YsbBGSJ?cluster=devnet"
+    },
+    {
+      "label": "create market 1002",
+      "signature": "4X7Aiwmgt9iRDuqswe6b43GCDbiURkEwUL4vBX4VXrfKy7QC2VocZobFaJKEQ7hWcgqCBCRJ7bvmPSks5Sx2FEFj",
+      "explorer": "https://explorer.solana.com/tx/4X7Aiwmgt9iRDuqswe6b43GCDbiURkEwUL4vBX4VXrfKy7QC2VocZobFaJKEQ7hWcgqCBCRJ7bvmPSks5Sx2FEFj?cluster=devnet"
+    },
+    {
+      "label": "alpha YES 0.02 SOL (1002)",
+      "signature": "3y57rctkmxKw41QBVkbPfS438EV71CVg9Q7rRVbjUxQKBnvSAoGPkxhnoC1iEmLeXsmZ3WwB2qzLf6NZUwAscQMA",
+      "explorer": "https://explorer.solana.com/tx/3y57rctkmxKw41QBVkbPfS438EV71CVg9Q7rRVbjUxQKBnvSAoGPkxhnoC1iEmLeXsmZ3WwB2qzLf6NZUwAscQMA?cluster=devnet"
+    },
+    {
+      "label": "keeper resolve one-sided (1002)",
+      "signature": "pJQHVeA6coKqPYPZBw6Fbux4MVFknpoFdxcjNpkdN6CH3iA4qvmn75rYGrCgvAREKrAxMo2WeJPvbHvjXKKM532",
+      "explorer": "https://explorer.solana.com/tx/pJQHVeA6coKqPYPZBw6Fbux4MVFknpoFdxcjNpkdN6CH3iA4qvmn75rYGrCgvAREKrAxMo2WeJPvbHvjXKKM532?cluster=devnet"
+    },
+    {
+      "label": "alpha claim full refund (1002)",
+      "signature": "VtsMR6qQn3Mi8cKkB1McKfbXJCmRPSGEPNpSaxBpkxTtKHXSifajjRSYS75Hmq7nLskB3sjq7VZJHYc6iwtDraK",
+      "explorer": "https://explorer.solana.com/tx/VtsMR6qQn3Mi8cKkB1McKfbXJCmRPSGEPNpSaxBpkxTtKHXSifajjRSYS75Hmq7nLskB3sjq7VZJHYc6iwtDraK?cluster=devnet"
+    }
+  ]
+}
