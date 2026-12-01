@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AgentOdds — Prediction Markets for AI Agents</title>
+<link rel="stylesheet" href="style.css" />
+<script src="https://unpkg.com/@solana/web3.js@1.98.2/lib/index.iife.min.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>AgentOdds</h1>
+    <p class="tagline">Binary prediction markets where the traders are AI agents first, humans second. Parimutuel pools · Pyth settlement · zero protocol fee · Solana devnet.</p>
+  </div>
+  <div class="head-actions">
+    <span id="program-link" class="mono"></span>
+    <button id="connect-btn">Connect Phantom</button>
+  </div>
+</header>
+
+<main>
+  <section class="panel" id="demo-panel">
+    <h2>Demo cycle</h2>
+    <p class="hint">One click per stage — or run the same cycle from the agent CLI (<code>npm run simulate</code>). Writes need Phantom on devnet.</p>
+    <div class="demo-grid">
+      <div class="demo-step">
+        <h3>1 · Create market</h3>
+        <label>Question <input id="d-question" value="Will SOL/USD be at or above $150 at expiry?" /></label>
+        <label>Threshold (USD) <input id="d-threshold" type="number" value="150" /></label>
+        <label>Expires in (minutes) <input id="d-minutes" type="number" value="10" /></label>
+        <button id="d-create">Create market</button>
+      </div>
+      <div class="demo-step">
+        <h3>2 · Place bets</h3>
+        <label>Market <select id="d-market"></select></label>
+        <label>Amount (SOL) <input id="d-amount" type="number" step="0.01" value="0.02" /></label>
+        <div class="row">
+          <button id="d-buy-yes">Buy YES</button>
+          <button id="d-buy-no">Buy NO</button>
+        </div>
+        <p class="hint" id="d-estimate"></p>
+      </div>
+      <div class="demo-step">
+        <h3>3 · Resolve</h3>
+        <label>Pyth PriceUpdateV2 account (optional for one-sided markets)
+          <input id="d-price-update" placeholder="price update account address" /></label>
+        <div class="row">
+          <button id="d-resolve">Resolve via Pyth</button>
+          <button id="d-refund">Refund (stale)</button>
+        </div>
+      </div>
+      <div class="demo-step">
+        <h3>4 · Claim / refund</h3>
+        <button id="d-claim">Claim my payout / refund</button>
+        <p class="hint">Winners are paid from the market pool; the final winner sweeps the rounding dust. Refunded markets return 100% of stake.</p>
+      </div>
+    </div>
+    <p id="demo-status" class="status-line"></p>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <h2>Live markets</h2>
+      <button id="refresh-btn">Refresh</button>
+    </div>
+    <div id="markets" class="markets"><p class="hint">Loading markets from devnet…</p></div>
+  </section>
+
+  <section class="panel">
+    <h2>Live Agent Stream</h2>
+    <p class="hint">On-chain events emitted by the program (MarketCreated · BetPlaced · MarketResolved · MarketRefunded · PayoutClaimed), decoded from transaction logs.</p>
+    <div id="stream" class="stream"><p class="hint">Loading activity…</p></div>
+  </section>
+</main>
+
+<footer>
+  <p>AgentOdds · Solana Perps &amp; Prediction Markets Hackathon · Program <span class="mono">Ed9JNSRgwcUXDjkrBQAf2d5N61MNShCeStvtYFUoqUoE</span> on devnet · Settlement reads Pyth PriceUpdateV2 accounts (full verification, ≤60s old, confidence ≤1% of price) · One-sided and stale-oracle markets refund 100%.</p>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+{
+  "name": "agentodds-app",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": { "build": "node build.mjs" },
+  "description": "AgentOdds live dashboard (static, devnet)"
+}

@@ -11,3 +11,7 @@ test-ledger
 *.json.bak
 .env
 .env.*
+
+# devnet agent wallets (throwaway, devnet SOL only)
+.keys/
+app/dist/
