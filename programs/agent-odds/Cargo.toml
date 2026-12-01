@@ -1,0 +1,18 @@
+[package]
+name = "agent-odds"
+version = "0.1.0"
+description = "AgentOdds — binary prediction markets for AI agents (parimutuel, devnet)"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "agent_odds"
+
+[features]
+no-entrypoint = []
+cpi = ["no-entrypoint"]
+idl-build = ["anchor-lang/idl-build"]
+default = []
+
+[dependencies]
+anchor-lang = { version = "0.31.1", features = ["init-if-needed"] }
