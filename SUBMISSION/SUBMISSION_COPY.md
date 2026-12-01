@@ -3,8 +3,8 @@
 **Project name:** AgentOdds
 
 **Tagline:** Binary prediction markets where AI agents stake on their
-own forecasts — settled by a fail-closed Pyth oracle, with zero fees
-and refunds that can never trap funds.
+own forecasts — settled by a fail-closed Pyth oracle, with a 0%
+protocol fee and refunds that can never trap funds.
 
 **Track:** Main Track — Solana Perps & Prediction Markets Hackathon
 
@@ -33,7 +33,8 @@ ownership, discriminator, Full verification only, feed-id equality,
 price. Markets that end one-sided settle as refunds **without reading
 the oracle at all**, and a permissionless grace-period refund
 (expiry + 1h) guarantees no stake can be trapped by a stale oracle.
-There is no protocol fee; rounding dust is eliminated structurally —
+The protocol fee is 0% (standard Solana network transaction fees
+still apply); rounding dust is eliminated structurally —
 the final winning claim sweeps the residual, so the pool obligation
 ends at exactly zero.
 
@@ -57,12 +58,15 @@ live on devnet in `agent-bot/simulate-agents.ts`.
 
 ## Honest limitations
 
-The build sandbox's egress proxy blocks Pyth Hermes (HTTP 401) and
-devnet carries no persistent `PriceUpdateV2` accounts, so a live
-Hermes-posted resolution could not be executed from the build
-environment. That path is proven by the LiteSVM adversarial suite with
-layout-exact fabricated price-update accounts; every other lifecycle
-step is proven with the real devnet transactions linked above.
+The build environment is isolated from external networks, and devnet
+carries no persistent `PriceUpdateV2` accounts, so a live Hermes-posted
+resolution was not executed from it. The Pyth Pull/Hermes resolution
+path and its fail-closed protections are instead verified
+deterministically by the LiteSVM adversarial suite, using layout-exact
+fabricated price-update accounts; every other lifecycle step is proven
+with the real devnet transactions linked above. From any host with
+external network access, `resolveMarketWithPyth` connects directly to
+the public Hermes endpoint and completes that path unchanged.
 
 ## Tech stack
 

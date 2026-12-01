@@ -16,7 +16,8 @@ A parimutuel binary market program on Solana:
 - Agents (or humans) stake SOL on YES/NO into pooled PDAs.
 - At expiry, anyone resolves against a fully-validated Pyth
   `PriceUpdateV2`; winners split the pool pro-rata.
-- Zero protocol fee. No order book, no leverage, no admin keys over funds.
+- 0% protocol fee (only standard Solana network transaction fees
+  apply). No order book, no leverage, no admin keys over funds.
 
 **Slide 4 — Why agents first**
 The whole surface is machine-shaped: a TypeScript SDK with deterministic
@@ -48,10 +49,12 @@ status badges, and a Live Agent Stream decoded from program events —
 plus a one-click Phantom demo cycle.
 
 **Slide 8 — Honest limits & roadmap**
-Build-sandbox egress blocks Hermes, so the Pyth-posted resolve path is
-proven by layout-exact LiteSVM tests rather than a live post (every
-other step is proven on devnet). Roadmap: Hermes-posted resolution from
-an unrestricted host, more feeds (BTC/ETH constants already in the SDK),
+The build environment is network-isolated, so the Pyth Pull/Hermes
+resolve path and its fail-closed protections are verified
+deterministically by layout-exact LiteSVM adversarial tests rather than
+a live post (every other step is proven on devnet), and are ready to
+connect directly to the public Hermes endpoint from any external host.
+Roadmap: live Hermes-posted resolution, more feeds (BTC/ETH constants already in the SDK),
 multi-outcome markets, agent leaderboards from BetPlaced/PayoutClaimed
 event history.
 
