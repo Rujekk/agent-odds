@@ -535,8 +535,10 @@ pub mod agent_odds {
     ///   rounding dust so the pool obligation ends at exactly 0
     ///   (zero protocol fee — dust goes to the last winner, never to
     ///   the protocol). Losers get `NothingToClaim`.
-    /// The `claimed` flag is set before the lamport transfer (CEI), and
-    /// the transfer is signed by the market PDA.
+    /// The `claimed` flag is set before the payout (CEI); the payout
+    /// itself moves lamports by direct accounting on the program-owned
+    /// market account (a System transfer out of a data-carrying,
+    /// program-owned account would be invalid).
     pub fn claim(ctx: Context<Claim>) -> Result<()> {
         verify_market_pda(&ctx.accounts.market)?;
         let market_key = ctx.accounts.market.key();
@@ -586,25 +588,23 @@ pub mod agent_odds {
             .ok_or(AgentOddsError::ArithmeticOverflow)?;
 
         if payout > 0 {
-            let seeds: &[&[u8]] = &[
-                MARKET_SEED,
-                market.authority.as_ref(),
-                &market.market_id.to_le_bytes(),
-                &[market.bump],
-            ];
-            // Reborrow the AccountInfo through `market` (see `buy`).
+            // The market account is owned by THIS program and carries
+            // data, so a System-program transfer out of it is invalid
+            // ("from must not carry data"). Program-owned lamports move
+            // by direct lamport accounting — the canonical vault pattern;
+            // no signer seeds are needed because the program owns the
+            // account. (Caught by the LiteSVM suite: the Day-1 CPI
+            // version could never have paid out.)
             let market_info = market.to_account_info();
-            system_program::transfer(
-                CpiContext::new_with_signer(
-                    ctx.accounts.system_program.to_account_info(),
-                    system_program::Transfer {
-                        from: market_info,
-                        to: ctx.accounts.trader.to_account_info(),
-                    },
-                    &[seeds],
-                ),
-                payout,
-            )?;
+            let trader_info = ctx.accounts.trader.to_account_info();
+            **market_info.try_borrow_mut_lamports()? = market_info
+                .lamports()
+                .checked_sub(payout)
+                .ok_or(AgentOddsError::ArithmeticOverflow)?;
+            **trader_info.try_borrow_mut_lamports()? = trader_info
+                .lamports()
+                .checked_add(payout)
+                .ok_or(AgentOddsError::ArithmeticOverflow)?;
         }
 
         emit!(PayoutClaimed {
